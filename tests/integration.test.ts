@@ -62,6 +62,38 @@ describe.skipIf(!HAS_DB)("MongoDB integration (spec 10)", () => {
     const tampered = { ...dump, collections: { ...dump.collections, users: [{ _id: "x" }] } };
     await expect(restoreDb(client.db(dbB), tampered, true)).rejects.toThrow(/checksum/);
   });
+  it("totals token usage per model and overall, without losing concurrent requests", async () => {
+    const { recordUsage, usageSummary } = await import("@/lib/server/ai-settings");
+    await Promise.all(Array.from({ length: 10 }, () => recordUsage("openai", "gpt-test", { input: 100, output: 20 }, 128000)));
+    await recordUsage("openrouter", "free/model:free", { input: 7, output: 3 });
+    const { rows, overall } = await usageSummary();
+    expect(rows.find((r) => r.model === "gpt-test")).toMatchObject({ requests: 10, input: 1000, output: 200, total: 1200, context: 128000 });
+    expect(rows.find((r) => r.model === "free/model:free")).toMatchObject({ requests: 1, total: 10, context: null });
+    expect(overall).toEqual({ requests: 11, input: 1007, output: 203, total: 1210 });
+  });
+  it("joins a large upload sent in parts, only for the user who sent it, and cleans up", async () => {
+    const { storePart, readUpload } = await import("@/lib/server/uploads");
+    const other: SessionUser = { id: "u9", username: "o", name: "Other", role: "trainer" };
+    const size = 5 * 1024 * 1024 + 123; // over Vercel's 4.5 MB request limit, so it needs two parts
+    const file = new Uint8Array(size).map((_, i) => (i * 31) % 251);
+    const PART = 3.5 * 1024 * 1024;
+    const id = "testupload0123456789abcdef";
+    const n = Math.ceil(size / PART);
+    for (let i = 0; i < n; i++) await storePart(admin, id, i, file.subarray(i * PART, Math.min(size, (i + 1) * PART)));
+    const req = (who: string, parts: number) => new Request("http://x/api/files", { method: "POST", headers: { "x-upload-id": who, "x-upload-parts": String(parts) } });
+    // Another user cannot claim these parts.
+    await expect(readUpload(req(id, n), other)).rejects.toThrow(/incomplete/);
+    const joined = await readUpload(req(id, n), admin);
+    expect(joined.length).toBe(size);
+    expect(Buffer.from(joined).equals(Buffer.from(file))).toBe(true);
+    // Parts are removed once joined, so the same upload cannot be replayed.
+    await expect(readUpload(req(id, n), admin)).rejects.toThrow(/incomplete/);
+    // A missing part is refused.
+    await storePart(admin, "testupload_missing_part_01", 0, file.subarray(0, 10));
+    await expect(readUpload(req("testupload_missing_part_01", 2), admin)).rejects.toThrow(/incomplete/);
+    // Oversized parts are refused before they are stored.
+    await expect(storePart(admin, id, 0, new Uint8Array(4 * 1024 * 1024 + 1))).rejects.toThrow(/too large/);
+  }, 120_000); // moves several MB to and from the database over the network
 });
 
 describe("Job retries (spec 05, 10)", () => {

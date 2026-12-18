@@ -3,8 +3,10 @@ import { connection } from "next/server";
 import { can, canSeeStudent } from "@/lib/gating";
 import { currentUser, sameOrigin, toSessionUser } from "@/lib/server/auth";
 import { docxPages } from "@/lib/server/docx";
-import { canReadFile, MAX_FILE, readFile, storeFile, type Purpose } from "@/lib/server/files";
+import { canReadFile, readFile, storeFile, type Purpose } from "@/lib/server/files";
 import { pdfPages } from "@/lib/server/pdfdoc";
+import { streamBytes } from "@/lib/server/stream";
+import { readUpload, UploadError } from "@/lib/server/uploads";
 import { loadWorkspace } from "@/lib/server/workspace";
 import { extractFromLines, textToLines, type Line } from "@/lib/extract";
 
@@ -27,10 +29,8 @@ export async function POST(req: Request) {
     const { state } = await loadWorkspace();
     if (!studentId || !canSeeStudent(state, user, studentId)) return Response.json({ error: "Forbidden" }, { status: 403 });
   }
-  const len = Number(req.headers.get("content-length") ?? 0);
-  if (len > MAX_FILE) return Response.json({ error: "Files must be 15 MB or smaller." }, { status: 413 });
-  const bytes = new Uint8Array(await req.arrayBuffer());
   try {
+    const bytes = await readUpload(req, user);
     const ref = await storeFile(bytes, name, purpose, user, studentId);
     if (purpose !== "source") return Response.json({ file: ref });
     // Source documents: extract fields with page provenance (spec 02).
@@ -42,6 +42,7 @@ export async function POST(req: Request) {
     else readable = false;
     return Response.json({ file: ref, extracted: extractFromLines(lines, ref.fileId, ref.name), readable });
   } catch (e) {
+    if (e instanceof UploadError) return Response.json({ error: e.message }, { status: e.status });
     return Response.json({ error: (e as Error).message || "Upload failed." }, { status: 400 });
   }
 }
@@ -57,12 +58,10 @@ export async function GET(req: Request) {
   if (!canReadFile(state, toSessionUser(u), f)) return Response.json({ error: "Forbidden" }, { status: 403 });
   // Drawn signatures (validated as PNG when stored) display inline; everything else downloads.
   const image = f.purpose === "signature";
-  return new Response(new Uint8Array(f.bytes), {
-    headers: {
-      "Content-Type": image ? "image/png" : "application/octet-stream",
-      "Content-Disposition": `${image ? "inline" : "attachment"}; filename="${f.name}"`,
-      "X-Content-Type-Options": "nosniff",
-      ...(image ? { "Cache-Control": "private, max-age=31536000, immutable" } : {}),
-    },
+  return streamBytes(new Uint8Array(f.bytes), {
+    "Content-Type": image ? "image/png" : "application/octet-stream",
+    "Content-Disposition": `${image ? "inline" : "attachment"}; filename="${f.name}"`,
+    "X-Content-Type-Options": "nosniff",
+    ...(image ? { "Cache-Control": "private, max-age=31536000, immutable" } : {}),
   });
 }

@@ -68,34 +68,22 @@ export function useTasks() {
 
 type Reply = { ok: boolean; status: number; data: unknown; blob?: Blob; filename?: string };
 
-/**
- * One HTTP request with visible progress. Uses XMLHttpRequest because fetch cannot report
- * upload progress. Resolves with the status for the caller to judge; network failure rejects.
- */
-export function trackedRequest(opts: {
-  method: "POST" | "GET"; url: string; body?: Blob | string; contentType?: string;
-  label: string; stage?: string; blob?: boolean;
+/** One XMLHttpRequest (fetch cannot report upload progress). Resolves with the status; network failure rejects. */
+function xhrSend(opts: {
+  method: "POST" | "GET"; url: string; body?: Blob | string; contentType?: string; headers?: Record<string, string>; blob?: boolean;
+  onUpload?: (loaded: number, total: number) => void; onUploaded?: () => void; onDownload?: (loaded: number, total: number) => void;
 }): Promise<Reply> {
-  const task = startTask(opts.label, opts.stage ?? "Processing");
-  const sendsFile = typeof Blob !== "undefined" && opts.body instanceof Blob && opts.body.size > 0;
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open(opts.method, opts.url);
     if (opts.contentType) xhr.setRequestHeader("Content-Type", opts.contentType);
+    for (const [k, v] of Object.entries(opts.headers ?? {})) xhr.setRequestHeader(k, v);
     xhr.responseType = opts.blob ? "blob" : "text";
-    if (sendsFile) {
-      // Bytes leaving the browser take the bar to 60%; server processing follows.
-      task.set(1, "Uploading");
-      xhr.upload.onprogress = (e) => { if (e.lengthComputable) task.set(1 + (e.loaded / e.total) * 59); };
-      xhr.upload.onload = () => task.wait("Processing on server");
-    } else {
-      task.wait();
-    }
-    xhr.onprogress = (e) => {
-      if (opts.blob && e.lengthComputable && e.total > 0) task.set(70 + (e.loaded / e.total) * 25, "Downloading");
-    };
-    xhr.onerror = () => { task.fail(); reject(new Error("Network error. Check the connection and try again.")); };
-    xhr.onabort = () => { task.fail(); reject(new Error("Request cancelled.")); };
+    if (opts.onUpload) xhr.upload.onprogress = (e) => { if (e.lengthComputable) opts.onUpload!(e.loaded, e.total); };
+    if (opts.onUploaded) xhr.upload.onload = opts.onUploaded;
+    if (opts.onDownload) xhr.onprogress = (e) => { if (e.lengthComputable && e.total > 0) opts.onDownload!(e.loaded, e.total); };
+    xhr.onerror = () => reject(new Error("Network error. Check the connection and try again."));
+    xhr.onabort = () => reject(new Error("Request cancelled."));
     xhr.onload = async () => {
       const ok = xhr.status >= 200 && xhr.status < 300;
       let data: unknown = {};
@@ -110,9 +98,65 @@ export function trackedRequest(opts: {
       } catch { data = {}; }
       const cd = xhr.getResponseHeader("Content-Disposition") ?? "";
       const filename = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd)?.[1];
-      if (ok) task.done(); else task.fail();
       resolve({ ok, status: xhr.status, data, blob, filename: filename ? decodeURIComponent(filename) : undefined });
     };
     xhr.send(opts.body ?? null);
   });
+}
+
+/** One HTTP request shown in the progress panel. */
+export async function trackedRequest(opts: {
+  method: "POST" | "GET"; url: string; body?: Blob | string; contentType?: string;
+  label: string; stage?: string; blob?: boolean;
+}): Promise<Reply> {
+  const task = startTask(opts.label, opts.stage ?? "Processing");
+  const sendsFile = typeof Blob !== "undefined" && opts.body instanceof Blob && opts.body.size > 0;
+  if (sendsFile) task.set(1, "Uploading"); else task.wait();
+  try {
+    const r = await xhrSend({
+      ...opts,
+      // Bytes leaving the browser take the bar to 60%; server processing follows.
+      onUpload: sendsFile ? (loaded, total) => task.set(1 + (loaded / total) * 59) : undefined,
+      onUploaded: sendsFile ? () => task.wait("Processing on server") : undefined,
+      onDownload: opts.blob ? (loaded, total) => task.set(70 + (loaded / total) * 25, "Downloading") : undefined,
+    });
+    if (r.ok) task.done(); else task.fail();
+    return r;
+  } catch (e) {
+    task.fail();
+    throw e;
+  }
+}
+
+/** Hosts such as Vercel accept at most 4.5 MB per request, so larger files go in parts of this size. */
+export const PART_SIZE = 3.5 * 1024 * 1024;
+
+/**
+ * Upload a file with one progress bar. Small files go in one request; larger files are sent in
+ * parts to /api/upload, then the target endpoint joins them (X-Upload-Id) and processes the file.
+ */
+export async function trackedUpload(url: string, file: Blob, label: string): Promise<Reply> {
+  if (file.size <= PART_SIZE) return trackedRequest({ method: "POST", url, body: file, contentType: "application/octet-stream", label });
+  const task = startTask(label, "Uploading");
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const count = Math.ceil(file.size / PART_SIZE);
+  let sent = 0;
+  try {
+    for (let i = 0; i < count; i++) {
+      const part = file.slice(i * PART_SIZE, Math.min(file.size, (i + 1) * PART_SIZE));
+      const r = await xhrSend({
+        method: "POST", url: `/api/upload?id=${id}&index=${i}`, body: part, contentType: "application/octet-stream",
+        onUpload: (loaded) => task.set(1 + ((sent + loaded) / file.size) * 59),
+      });
+      if (!r.ok) { task.fail(); return r; }
+      sent += part.size;
+    }
+    task.wait("Processing on server");
+    const r = await xhrSend({ method: "POST", url, headers: { "X-Upload-Id": id, "X-Upload-Parts": String(count) } });
+    if (r.ok) task.done(); else task.fail();
+    return r;
+  } catch (e) {
+    task.fail();
+    throw e;
+  }
 }

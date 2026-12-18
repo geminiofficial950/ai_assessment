@@ -5,6 +5,7 @@ import { currentUser, toSessionUser } from "@/lib/server/auth";
 import { runPipeline } from "@/lib/server/engine";
 import { buildPortfolio, isFinal } from "@/lib/server/portfolio";
 import { runAction, loadWorkspace } from "@/lib/server/workspace";
+import { streamBytes } from "@/lib/server/stream";
 import { buildZip, safeSegment } from "@/lib/zip";
 
 export async function GET(req: Request) {
@@ -27,7 +28,7 @@ export async function GET(req: Request) {
     const st = state.students.find((s) => s.id === ins.studentId)!;
     const name = safeSegment(`${isFinal(state, ins) ? "FINAL" : "DRAFT"}_${st.code}_${ins.unit}_${ins.category}`) + `.${r.version.kind}`;
     await runAction(user, "recordExport", { studentId: st.id, detail: `Single document ${name}` });
-    return new Response(new Uint8Array(r.filled), { headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` } });
+    return streamBytes(new Uint8Array(r.filled), { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` });
   }
 
   const studentId = q.get("studentId") ?? "";
@@ -37,5 +38,5 @@ export async function GET(req: Request) {
   if (listOnly) return Response.json({ root: p.root, manifest: p.manifest });
   const zip = buildZip([...p.files.map((f) => ({ path: f.path, data: f.data })), { path: `${p.root}/manifest.json`, data: JSON.stringify(p.manifest, null, 2) }]);
   await runAction(user, "recordExport", { studentId, detail: `${p.files.length} files, drafts ${opts.drafts}, history ${opts.history}` });
-  return new Response(new Uint8Array(zip), { headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${p.root}_portfolio.zip"` } });
+  return streamBytes(new Uint8Array(zip), { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${p.root}_portfolio.zip"` });
 }
