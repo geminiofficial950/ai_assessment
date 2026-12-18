@@ -42,6 +42,12 @@ export const NAV: { group: string; items: Item[] }[] = [
       { href: "/audit", label: "Audit", icon: "audit", show: (r) => can(r, "read-audit") },
     ],
   },
+  {
+    group: "System",
+    items: [
+      { href: "/settings", label: "Settings", icon: "settings", show: (r) => r === "admin" },
+    ],
+  },
 ];
 
 export function ThemeToggle() {

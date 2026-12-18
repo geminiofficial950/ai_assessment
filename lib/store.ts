@@ -3,7 +3,7 @@
 // Client view of the workspace. The server decides what this user may see and validates every change.
 import { useSyncExternalStore } from "react";
 import type { ActionArgs, ActionName } from "./actions";
-import { trackedRequest } from "./progress";
+import { trackedRequest, trackedUpload } from "./progress";
 import { buildSeed } from "./seed";
 import type { AppState, SessionUser } from "./types";
 
@@ -94,7 +94,7 @@ export async function logout() {
 
 /** Upload bytes to a write-once endpoint, with visible upload and processing progress. */
 export async function upload(url: string, file: File, label = `Uploading ${file.name}`) {
-  const r = await trackedRequest({ method: "POST", url, body: file, contentType: "application/octet-stream", label });
+  const r = await trackedUpload(url, file, label);
   const data = check(r.status, r.data);
   if (data.view) setView(data.view);
   return data;

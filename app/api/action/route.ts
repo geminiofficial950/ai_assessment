@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { ActionError, ACTIONS } from "@/lib/actions";
+import { ActionError, ACTIONS, SERVER_ONLY_ACTIONS } from "@/lib/actions";
 import { createUser, currentUser, sameOrigin, toSessionUser, verifyPassword } from "@/lib/server/auth";
 import { getDb } from "@/lib/server/db";
 import { linkFilesToStudent, storeFile } from "@/lib/server/files";
 import { loadWorkspace, runAction } from "@/lib/server/workspace";
 import { pngFromDataUrl } from "@/lib/signature-image";
+import { streamJson } from "@/lib/server/stream";
 
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return Response.json({ error: "Forbidden" }, { status: 403 });
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
   if (!userDoc) return Response.json({ error: "Please sign in again." }, { status: 401 });
   const user = toSessionUser(userDoc);
   const body = (await req.json().catch(() => null)) as { name?: string; args?: Record<string, unknown>; password?: string; drawing?: string; account?: { username: string; password: string } } | null;
-  if (!body || typeof body.name !== "string" || !(body.name in ACTIONS)) return Response.json({ error: "Unknown action." }, { status: 400 });
+  if (!body || typeof body.name !== "string" || !(body.name in ACTIONS) || SERVER_ONLY_ACTIONS.has(body.name)) return Response.json({ error: "Unknown action." }, { status: 400 });
   const args = { ...(body.args ?? {}) };
 
   try {
@@ -51,10 +52,10 @@ export async function POST(req: Request) {
           trainerId: body.name === "saveTrainer" ? String((args.trainer as { id: string }).id) : undefined,
         });
       } catch (e) {
-        return Response.json({ ...result, warning: `Record saved, but the login was not created: ${(e as Error).message}` });
+        return streamJson({ ...result, warning: `Record saved, but the login was not created: ${(e as Error).message}` });
       }
     }
-    return Response.json(result);
+    return streamJson(result);
   } catch (e) {
     if (e instanceof ActionError) return Response.json({ error: e.message }, { status: 422 });
     return Response.json({ error: "Database unavailable." }, { status: 503 });

@@ -23,6 +23,7 @@ const DESC: Record<string, string> = {
   "/versions": "Rerun drafts without losing prior work.",
   "/exports": "Approved records as documents or ZIP with a manifest.",
   "/audit": "Actor, time, source, action and before/after version.",
+  "/settings": "Choose the AI provider and model the portal uses.",
 };
 
 function pages(role: Role) {

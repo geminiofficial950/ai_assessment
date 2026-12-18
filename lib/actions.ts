@@ -520,7 +520,16 @@ const H = {
     f.resolvedAt = ctx.now;
     return { action: "Resolved flag", entity: f.id };
   },
+
+  // ---------- settings (server-only: called by /api/settings, refused from the browser) ----------
+  recordAiSetting(d, ctx, a: { action: string; before?: string; after?: string }) {
+    if (ctx.user.role !== "admin") throw new ActionError("Only the administrator changes settings.");
+    return { action: str(a.action, 120), entity: "settings:ai", before: a.before ? str(a.before, 200) : undefined, after: a.after ? str(a.after, 200) : undefined };
+  },
 } satisfies Record<string, Handler>;
+
+/** Actions only server routes may run, never a client through /api/action. */
+export const SERVER_ONLY_ACTIONS = new Set<string>(["recordAiSetting"]);
 
 export type ActionName = keyof typeof H;
 export type ActionArgs<N extends ActionName> = Parameters<(typeof H)[N]>[2];

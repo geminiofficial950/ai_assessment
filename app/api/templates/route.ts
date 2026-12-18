@@ -4,7 +4,9 @@ import { ActionError } from "@/lib/actions";
 import { can } from "@/lib/gating";
 import { currentUser, sameOrigin, toSessionUser } from "@/lib/server/auth";
 import { scanDocx } from "@/lib/server/docx";
-import { MAX_FILE, storeFile } from "@/lib/server/files";
+import { storeFile } from "@/lib/server/files";
+import { streamJson } from "@/lib/server/stream";
+import { readUpload, UploadError } from "@/lib/server/uploads";
 import { scanPdf } from "@/lib/server/pdfdoc";
 import { runAction } from "@/lib/server/workspace";
 import { CATEGORIES, type Category } from "@/lib/types";
@@ -21,10 +23,9 @@ export async function POST(req: Request) {
   if (!CATEGORIES.includes(category)) return Response.json({ error: "Choose a category." }, { status: 400 });
   const kind = /\.docx$/i.test(name) ? "docx" : /\.pdf$/i.test(name) ? "pdf" : null;
   if (!kind) return Response.json({ error: "Upload the master as .docx or .pdf." }, { status: 400 });
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_FILE) return Response.json({ error: "Files must be 15 MB or smaller." }, { status: 413 });
-  const bytes = new Uint8Array(await req.arrayBuffer());
 
   try {
+    const bytes = await readUpload(req, user);
     const scan = kind === "docx" ? scanDocx(bytes) : { ...(await scanPdf(bytes)), dependencies: [] as { question: string; document: string }[] };
     const file = await storeFile(bytes, name, "master", user);
     const result = await runAction(user, "addTemplateVersion", {
@@ -38,8 +39,9 @@ export async function POST(req: Request) {
         mappingReviewed: false, approved: false,
       },
     });
-    return Response.json({ ...result, scan: { fields: scan.fields.length, dependencies: scan.dependencies.length, unsupported: scan.unsupported } });
+    return streamJson({ ...result, scan: { fields: scan.fields.length, dependencies: scan.dependencies.length, unsupported: scan.unsupported } });
   } catch (e) {
+    if (e instanceof UploadError) return Response.json({ error: e.message }, { status: e.status });
     if (e instanceof ActionError) return Response.json({ error: e.message }, { status: 422 });
     return Response.json({ error: (e as Error).message || "Upload failed." }, { status: 400 });
   }

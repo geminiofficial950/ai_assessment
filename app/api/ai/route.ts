@@ -1,5 +1,8 @@
-// AI assistance endpoint. The OpenRouter key stays server-side.
+// AI assistance endpoint. Uses the provider and model the administrator chose in Settings;
+// until one is chosen, the original OpenRouter free models. Keys stay server-side.
 import { can, type Permission } from "@/lib/gating";
+import { generate, PROVIDERS } from "@/lib/server/ai-providers";
+import { activeAi, recordUsage } from "@/lib/server/ai-settings";
 import { currentUser, sameOrigin, toSessionUser } from "@/lib/server/auth";
 
 /** Recorded on every AI revision (spec 05 backend controls). Bump when the prompts change. */
@@ -9,9 +12,7 @@ const TASK_PERMISSION: Record<string, Permission[]> = {
 };
 // Idempotency: the same job key returns the same result instead of generating a second candidate.
 const done = new Map<string, { at: number; body: unknown }>();
-// Only free models are used, tried in order until one answers.
-
-// Free OpenRouter text models, tried in order. Checked against the public model list on 2026-12-17:
+// Default when nothing is chosen in Settings: free OpenRouter text models, tried in order. Checked against the public model list on 2026-12-17:
 // langchain/raven-1:free and nvidia/nemotron-3.5-decision-8b:free are no longer listed, and
 // scaledown/toolcall-fast:free only answers with tool calls, so none of those can produce text.
 const FREE_MODELS = [
@@ -101,8 +102,19 @@ export async function POST(req: Request) {
   if (task !== "learning-support" && task !== "model-answer" && !evidence.trim())
     return Response.json({ error: "No student evidence was supplied. AI cannot draft without actual evidence." }, { status: 422 });
 
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return Response.json({ error: "AI is not configured. Add OPENROUTER_API_KEY to .env and restart." }, { status: 503 });
+  let ai: Awaited<ReturnType<typeof activeAi>>;
+  try {
+    ai = await activeAi();
+  } catch (e) {
+    console.error("AI settings could not be read:", (e as Error).message);
+    return Response.json({ error: "AI settings could not be read. Check SETTINGS_SECRET in .env." }, { status: 503 });
+  }
+  if (!ai.key) {
+    const name = ai.provider ? PROVIDERS.find((p) => p.id === ai.provider)?.label : "OpenRouter";
+    return Response.json({ error: `AI is not configured. The administrator needs to add an API key for ${name} in Settings.` }, { status: 503 });
+  }
+  const provider = ai.provider ?? "openrouter";
+  const models = ai.provider && ai.model ? [ai.model] : FREE_MODELS;
 
   const user = [
     question && `Question:\n${scrub(question)}`,
@@ -112,50 +124,30 @@ export async function POST(req: Request) {
   ].filter(Boolean).join("\n\n");
 
   const errors: string[] = [];
-  for (const model of FREE_MODELS) for (let attempt = 0; attempt < 2; attempt++) {
+  const prompt = { system: systemFor(task), user, temperature: 0.2, maxTokens: 1800 };
+  for (const model of models) for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "X-Title": "Assessment Manager",
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          max_tokens: 1800,
-          // Reasoning models spend tokens thinking; keep it short and out of the reply.
-          reasoning: { effort: "low", exclude: true },
-          messages: [
-            { role: "system", content: systemFor(task) },
-            { role: "user", content: user },
-          ],
-        }),
-        signal: AbortSignal.timeout(45_000),
-      });
-      if (!res.ok) {
-        errors.push(`${model}: HTTP ${res.status}`);
-        if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, 800)); continue; } // retry once
+      const r = await generate(provider, ai.key, model, prompt);
+      // Tokens are billed even when the answer is unusable (for example truncated), so count them too.
+      if (r.usage) await recordUsage(provider, model, r.usage, ai.provider ? ai.context : null).catch((e) => console.error("Token usage not recorded:", (e as Error).message));
+      if (!r.ok) {
+        errors.push(`${model}: ${r.error}`);
+        if (r.retry) { await new Promise((res) => setTimeout(res, 800)); continue; } // retry once
         break;
       }
-      const data = await res.json();
-      const choice = data?.choices?.[0];
-      const text = choice?.message?.content;
-      if (choice?.finish_reason === "length") {
-        errors.push(`${model}: answer truncated`);
-        break;
-      }
-      if (typeof text !== "string" || !text.trim()) {
-        errors.push(`${model}: empty response`);
-        break;
-      }
-      const body = { text: clean(text), model, promptConfig: PROMPT_CONFIG };
+      // Recorded on the revision: which provider and model produced the text.
+      const body = { text: clean(r.text), model: ai.provider ? `${provider}/${model}` : model, promptConfig: PROMPT_CONFIG };
       if (key) done.set(`${who._id}:${key}`, { at: Date.now(), body });
       return Response.json(body);
     } catch (e) {
       errors.push(`${model}: ${e instanceof Error ? e.name : "error"}`);
     }
   }
-  return Response.json({ error: "All free models failed. Try again shortly.", details: errors }, { status: 502 });
+  const rejected = errors.some((e) => /API key rejected/.test(e));
+  return Response.json({
+    error: rejected ? "The AI provider rejected the API key. The administrator can update it in Settings."
+      : ai.provider ? `The selected AI model did not answer (${errors.at(-1) ?? "unknown error"}). Try again, or choose another model in Settings.`
+      : "All free models failed. Try again shortly.",
+    details: errors,
+  }, { status: 502 });
 }
