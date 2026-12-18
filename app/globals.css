@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+/* Theme tokens. Light follows the soft-grey + lime reference; dark follows the black + orange reference. */
+:root {
+  --canvas: #e3e8e3;
+  --surface: rgba(250, 251, 248, 0.58);
+  --card: rgba(232, 236, 230, 0.55);
+  --sunken: rgba(255, 255, 255, 0.8);
+  --line: rgba(17, 17, 17, 0.08);
+  --line-strong: rgba(17, 17, 17, 0.18);
+  --popover: rgba(250, 251, 248, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-shadow: 0 10px 34px rgba(31, 44, 36, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --bg-glow: radial-gradient(42% 38% at 8% 6%, rgba(232, 245, 138, 0.55), transparent 70%), radial-gradient(40% 40% at 96% 92%, rgba(127, 160, 140, 0.45), transparent 70%), radial-gradient(30% 30% at 60% 40%, rgba(255, 255, 255, 0.6), transparent 70%);
+  --hero: rgba(17, 17, 17, 0.9);
+  --hero-glow: radial-gradient(circle at 30% 30%, #e8f58a 0%, #3f7c63 45%, transparent 70%);
+  --seg: #1b1b1b;
+  --seg-accent: #1b1b1b;
+  --started: #1b1b1b;
+  --completed: #e8f58a;
+  --ink: #111111;
+  --ink-2: #2b2b2b;
+  --muted: #6b6f69;
+  --faint: #a3a7a1;
+  --brand: #111111;
+  --brand-ink: #2a2a2a;
+  --on-brand: #ffffff;
+  --brand-soft: #eef0ec;
+  --accent: #e8f58a;
+  --on-accent: #111111;
+  --rail: rgba(17, 17, 17, 0.6);
+  --ok: #0e7a43; --ok-soft: #e1f2e7;
+  --warn: #8a5a00; --warn-soft: #fbf1dc;
+  --bad: #c0271c; --bad-soft: #fdecea;
+  --info: #1f4fa0; --info-soft: #e7eefb;
+  --chart-1: #111111; --chart-2: #e8f58a; --chart-3: #111111; --chart-4: #e8f58a;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --canvas: #09090a;
+  --surface: rgba(22, 22, 25, 0.55);
+  --card: rgba(255, 255, 255, 0.05);
+  --sunken: rgba(255, 255, 255, 0.09);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --popover: rgba(24, 24, 27, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --bg-glow: radial-gradient(40% 40% at 92% 4%, rgba(255, 79, 31, 0.32), transparent 70%), radial-gradient(42% 42% at 4% 96%, rgba(139, 92, 246, 0.3), transparent 70%), radial-gradient(26% 26% at 55% 55%, rgba(22, 211, 154, 0.1), transparent 70%);
+  --hero: rgba(255, 255, 255, 0.05);
+  --hero-glow: radial-gradient(circle at 40% 40%, #ffd23f 0%, #ff4f1f 30%, #8b5cf6 58%, transparent 74%);
+  --seg: #ff4f1f;
+  --seg-accent: #ffffff;
+  --started: #8b5cf6;
+  --completed: #ff4f1f;
+  --ink: #f4f4f5;
+  --ink-2: #d4d4d8;
+  --muted: #9b9ba3;
+  --faint: #6b6b73;
+  --brand: #ff4f1f;
+  --brand-ink: #ff6a3d;
+  --on-brand: #ffffff;
+  --brand-soft: #2a1a14;
+  --accent: #ff4f1f;
+  --on-accent: #ffffff;
+  --rail: rgba(24, 24, 27, 0.62);
+  --ok: #2fd69b; --ok-soft: #10261d;
+  --warn: #ffd23f; --warn-soft: #2a2410;
+  --bad: #ff5a4a; --bad-soft: #2d1513;
+  --info: #8f7bff; --info-soft: #1d1933;
+  --chart-1: #ff4f1f; --chart-2: #ffd23f; --chart-3: #16d39a; --chart-4: #8b5cf6;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), system-ui, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-card: var(--card);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-on-brand: var(--on-brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-rail: var(--rail);
+  --color-popover: var(--popover);
+  --color-hero: var(--hero);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* Ambient colour glow on its own fixed, composited layer: no repaint while scrolling
+   (background-attachment: fixed repaints the whole page on every scroll frame). */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--bg-glow);
+}
+
+/* Glass surface: translucent fill, light edge and soft shadow. Cheap, used on every card. */
+.glass {
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+/* Real backdrop blur, Apple-style. Costly, so only on surfaces that float over content:
+   the rail, dialogs and dropdowns. Cards sit on the smooth page glow, where a blur
+   looks identical to none, so they skip it. */
+.frost {
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+}
+
+.tnum { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.shadow-l1 { box-shadow: rgba(0, 0, 0, 0.12) 0px 4px 16px 0px; }
+.shadow-l2 { box-shadow: rgba(0, 0, 0, 0.16) 0px 4px 16px 0px; }
+
+/* Dashed "empty" slot used in segmented bars and the chart (reference style). */
+.slot-empty { border: 1.5px dashed var(--line-strong); background: transparent; }
+/* Diagonal stripes for the last chart series in dark mode (reference style). */
+.stripes { background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0 2px, transparent 2px 6px); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .fade-in { animation: fade-in 160ms ease-out; }
+  @keyframes fade-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+}
